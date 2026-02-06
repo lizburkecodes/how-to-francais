@@ -217,15 +217,15 @@ a{ color:inherit; }
 .flashCard{
   border-radius: 18px;
   border:1px solid rgba(255,255,255,.12);
-  background: radial-gradient(900px 240px at 40% 10%, rgba(124,92,255,.25), transparent 60%),
-              radial-gradient(700px 240px at 70% 0%, rgba(255,90,165,.20), transparent 60%),
-              rgba(0,0,0,.14);
+  background: radial-gradient(900px 240px at 40% 10%, rgba(255,213,107,.32), transparent 60%),
+              radial-gradient(700px 240px at 70% 0%, rgba(255,180,80,.22), transparent 60%),
+              rgba(90,70,20,.22);
   padding: 16px;
-  min-height: 140px;
+  min-height: 200px;
   display:flex;
   flex-direction:column;
   justify-content:center;
-  gap: 8px;
+  gap: 14px;
   position:relative;
   overflow:hidden;
 }
@@ -233,17 +233,22 @@ a{ color:inherit; }
   font-size: 30px;
   font-weight: 900;
   letter-spacing:.4px;
+  margin-top: 4px;
 }
 .flashMeaning{
   color: var(--muted);
   font-size: 14px;
+  margin-top: 2px;
 }
 .flashMeta{
-  display:flex;
-  justify-content:space-between;
-  margin-top: 8px;
+  margin-top: 10px;
   color: var(--muted);
   font-size: 12px;
+}
+.flashCount{
+  position:absolute;
+  right: 14px;
+  bottom: 12px;
 }
 
 .input{

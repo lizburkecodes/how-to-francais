@@ -334,6 +334,55 @@ function saveProgress(p) {
   localStorage.setItem(LS_KEY, JSON.stringify(p));
 }
 
+function normalizeForCompare(s) {
+  return (s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "") // strip accents
+    .replace(/[’']/g, "'")
+    .replace(/[^a-z0-9\s'-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Levenshtein distance
+function levenshtein(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,     // delete
+        dp[i][j - 1] + 1,     // insert
+        dp[i - 1][j - 1] + cost // substitute
+      );
+    }
+  }
+  return dp[m][n];
+}
+
+function similarityScore(expected, heard) {
+  const a = normalizeForCompare(expected);
+  const b = normalizeForCompare(heard);
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 0;
+  const dist = levenshtein(a, b);
+  const sim = 1 - dist / maxLen;
+  return Math.round(sim * 100);
+}
+
+function isSpeechRecognitionSupported() {
+  return typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
 /** ---------- TTS: speak French word ---------- */
 function speakFrench(text) {
   // Works best in Chrome/Safari. Must be triggered after user interaction.
@@ -527,9 +576,9 @@ export default function App() {
     <div className="container">
       <div className="header">
         <div className="brand">
-          <div className="logo"><span>🇫🇷</span></div>
+          <div className="logo"><span>🇫🇷💋</span></div>
           <div className="title">
-            <h1>French Café Night</h1>
+            <h1>How to French</h1>
             <p>A playful French practice space (flashcards • quizzes • mouse & cheese)</p>
           </div>
         </div>
@@ -564,6 +613,9 @@ export default function App() {
             </button>
             <button className={`tab ${tab === "game" ? "active" : ""}`} onClick={() => setTab("game")}>
               🧀 Mouse & Cheese
+            </button>
+            <button className={`tab ${tab === "pronounce" ? "active" : ""}`} onClick={() => setTab("pronounce")}>
+              🗣️ Pronunciation
             </button>
           </div>
 
@@ -617,11 +669,20 @@ export default function App() {
                 }}
               />
             )}
-
+            {tab === "pronounce" && (
+              <PronunciationPractice
+                vocab={VOCAB}
+                onSpeak={(fr) => speakFrench(fr)}
+                onLearn={(fr) => {
+                  markWordLearned(fr);
+                  showToast(`Learned: ${fr}`);
+                }}
+              />
+            )}
             <div className="hr" />
             <p className="smallNote">
               Tip: For the best voice-over, use Chrome or Safari and click once inside the page first (browser audio policy).
-              In the game, use <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span>.
+              In the game, use   <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span> .
             </p>
           </div>
         </div>
@@ -706,8 +767,7 @@ function Flashcards({ vocab, onSpeak, onLearn }) {
         <div className="flashWord">{card.fr}</div>
         <div className="flashMeaning">{showMeaning ? card.en : "Tap to reveal meaning"}</div>
         <div className="flashMeta">
-          <span>Card {i + 1}/{vocab.length}</span>
-          <span>Click card to flip</span>
+          <span className="flashCount">Card {i + 1}/{vocab.length}</span>
         </div>
       </div>
 
@@ -1042,7 +1102,7 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
               reset();
               setRunning(true);
               // prime TTS by speaking a tiny phrase once (helps some browsers)
-              speakFrench("C'est parti !");
+              speakFrench("On y va !");
             }}
           >
             ▶ Start
@@ -1058,7 +1118,7 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
       <div className="panel">
         <p className="big" style={{ marginBottom: 4 }}>Word drop (voice-over)</p>
         <p className="sub" style={{ marginTop: 0 }}>
-          Eat cheese to hear a new French word. Repeat it out loud while you keep playing.
+          Eat cheese to hear a new French word or phrase. Repeat it out loud while you keep playing.
         </p>
         <div className="hr" />
         {lastWord ? (
@@ -1077,3 +1137,186 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
   );
 }
 
+/** ---------- Pronunciation practice ---------- */
+function PronunciationPractice({ vocab, onSpeak, onLearn }) {
+  const [index, setIndex] = useState(0);
+  const [listening, setListening] = useState(false);
+  const [heard, setHeard] = useState("");
+  const [score, setScore] = useState(null);
+  const [status, setStatus] = useState("");
+  const [interim, setInterim] = useState("");
+  const recogRef = useRef(null);
+
+  const target = vocab[index % vocab.length];
+
+  useEffect(() => {
+    // cleanup on unmount
+    return () => {
+      try {
+        recogRef.current?.stop?.();
+      } catch {}
+    };
+  }, []);
+
+  function start() {
+    if (!isSpeechRecognitionSupported()) {
+      setStatus("SpeechRecognition not supported here. Use Chrome on desktop.");
+      return;
+    }
+
+    setHeard("");
+    setInterim("");
+    setScore(null);
+    setStatus("Listening… speak clearly and naturally.");
+    setListening(true);
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recog = new SR();
+    recogRef.current = recog;
+
+    // French recognition model
+    recog.lang = "fr-FR";
+
+    // Give fast feedback
+    recog.continuous = false;
+    recog.interimResults = true;
+    recog.maxAlternatives = 3;
+
+    recog.onresult = (event) => {
+      let interimText = "";
+      let finalText = "";
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const txt = res[0]?.transcript || "";
+        if (res.isFinal) finalText += txt;
+        else interimText += txt;
+      }
+
+      if (interimText) setInterim(interimText.trim());
+      if (finalText) setHeard(finalText.trim());
+    };
+
+    recog.onerror = (e) => {
+      // common: "not-allowed" if mic denied
+      setStatus(`Mic/recognition error: ${e.error || "unknown"}.`);
+      setListening(false);
+    };
+
+    recog.onend = () => {
+      setListening(false);
+      setInterim("");
+
+      // Compute score if we got something
+      if (heardRef.current.trim().length === 0) {
+        setStatus("No speech detected. Try again (and make sure mic permission is allowed).");
+        return;
+      }
+
+      const s = similarityScore(target.fr, heardRef.current);
+      setScore(s);
+
+      if (s >= 90) setStatus("Excellent ✅ (native-level match)");
+      else if (s >= 75) setStatus("Great 💜 (very close)");
+      else if (s >= 55) setStatus("Good start 👍 (try again slower)");
+      else setStatus("Try again — focus on the syllables 👂");
+    };
+
+    // Start recognition (must be user-initiated)
+    try {
+      recog.start();
+    } catch (e) {
+      setStatus("Couldn’t start recognition (try refreshing and allowing mic).");
+      setListening(false);
+    }
+  }
+
+  function stop() {
+    try {
+      recogRef.current?.stop?.();
+    } catch {}
+    setListening(false);
+    setStatus("Stopped.");
+  }
+
+  // Keep latest "heard" for onend scoring
+  const heardRef = useRef("");
+  useEffect(() => {
+    heardRef.current = heard;
+  }, [heard]);
+
+  const supported = isSpeechRecognitionSupported();
+
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div>
+          <p className="big" style={{ marginBottom: 2 }}>Pronunciation Practice</p>
+          <p className="sub" style={{ marginTop: 0 }}>
+            Chrome-only. Click “Start”, say the French word, and get a similarity score.
+          </p>
+        </div>
+        <span className="badge">{supported ? "Chrome supported ✅" : "Not supported ❌"}</span>
+      </div>
+
+      <div className="hr" />
+
+      <div className="flashCard" style={{ minHeight: 0 }}>
+        <div className="flashWord">{target.fr}</div>
+        <div className="flashMeaning">{target.en}</div>
+        <div className="flashMeta">
+          <span>Say it out loud</span>
+          <span>Tip: Tap 🔊 first</span>
+        </div>
+      </div>
+
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="button" onClick={() => onSpeak(target.fr)}>🔊 Hear it</button>
+
+        {!listening ? (
+          <button className="button" onClick={start}>🎙️ Start</button>
+        ) : (
+          <button className="button" onClick={stop}>⏹ Stop</button>
+        )}
+
+        <button className="button" onClick={() => { onLearn(target.fr); }}>
+          ✅ Mark learned
+        </button>
+
+        <button className="button" onClick={() => { setIndex((n) => (n - 1 + vocab.length) % vocab.length); setHeard(""); setScore(null); setStatus(""); }}>
+          ← Prev
+        </button>
+        <button className="button" onClick={() => { setIndex((n) => (n + 1) % vocab.length); setHeard(""); setScore(null); setStatus(""); }}>
+          Next →
+        </button>
+      </div>
+
+      <div className="hr" />
+
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <div>
+          <div className="label" style={{ color: "var(--muted)", fontSize: 12 }}>Chrome heard</div>
+          <div style={{ fontSize: 18, fontWeight: 800, marginTop: 6 }}>
+            {heard || (interim ? <span style={{ opacity: 0.8 }}>{interim}</span> : "—")}
+          </div>
+          <div className="smallNote" style={{ marginTop: 6 }}>{status}</div>
+        </div>
+
+        <div style={{ textAlign: "right" }}>
+          <div className="label" style={{ color: "var(--muted)", fontSize: 12 }}>Score</div>
+          <div style={{ fontSize: 34, fontWeight: 900, marginTop: 2 }}>
+            {score === null ? "—" : `${score}%`}
+          </div>
+          <div className="smallNote">edit-distance similarity</div>
+        </div>
+      </div>
+
+      <div className="hr" />
+
+      <p className="smallNote">
+        If the score seems harsh: accents are stripped for comparison, but SpeechRecognition can still mishear.
+        Best results: quiet room, speak a touch slower, and keep attempts short.
+      </p>
+    </div>
+  );
+}
