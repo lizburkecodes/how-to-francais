@@ -507,6 +507,7 @@ function makeQuestion(vocab) {
 /** ---------- Mouse & Cheese Game (Snake-style) ---------- */
 function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
   const canvasRef = useRef(null);
+  const rafRef = useRef(null);
   const [running, setRunning] = useState(false);
   const [score, setScore] = useState(0);
   const [lastWord, setLastWord] = useState(null);
@@ -710,7 +711,7 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
     function loop(ts) {
       if (!running) {
         draw();
-        requestAnimationFrame(loop);
+        rafRef.current = requestAnimationFrame(loop);
         return;
       }
       if (!lastTime) lastTime = ts;
@@ -724,11 +725,14 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
       }
 
       draw();
-      requestAnimationFrame(loop);
+      rafRef.current = requestAnimationFrame(loop);
     }
 
-    const raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    rafRef.current = requestAnimationFrame(loop);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, speed, pickWord, onNewWord]);
 
