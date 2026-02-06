@@ -1,35 +1,790 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
-function App() {
-  const [count, setCount] = useState(0)
+/**
+ * 🎯 Features:
+ * - Local progress tracking (streak, minutes, words learned, quiz accuracy)
+ * - Activities: Flashcards, Quiz, Mouse & Cheese game (snake-style)
+ * - Game uses canvas + arrow keys
+ * - Each cheese = speaks a new French word via Web Speech API (TTS)
+ */
 
-  return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.jsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
+/** A friendly starter vocab set (expand anytime) */
+const VOCAB = [
+  { fr: "bonjour", en: "hello" },
+  { fr: "merci", en: "thank you" },
+  { fr: "s’il vous plaît", en: "please" },
+  { fr: "pardon", en: "sorry / excuse me" },
+  { fr: "au revoir", en: "goodbye" },
+  { fr: "oui", en: "yes" },
+  { fr: "non", en: "no" },
+  { fr: "eau", en: "water" },
+  { fr: "pain", en: "bread" },
+  { fr: "fromage", en: "cheese" },
+  { fr: "chat", en: "cat" },
+  { fr: "chien", en: "dog" },
+  { fr: "maison", en: "house" },
+  { fr: "famille", en: "family" },
+  { fr: "amour", en: "love" },
+  { fr: "café", en: "coffee" },
+  { fr: "thé", en: "tea" },
+  { fr: "où", en: "where" },
+  { fr: "ici", en: "here" },
+  { fr: "maintenant", en: "now" },
+  { fr: "petit", en: "small" },
+  { fr: "grand", en: "big" },
+  { fr: "beau", en: "beautiful" },
+  { fr: "rapide", en: "fast" },
+  { fr: "lent", en: "slow" },
+];
+
+const LS_KEY = "frenchForHer.progress.v1";
+
+/** ---------- helpers ---------- */
+function todayKey() {
+  // local date yyyy-mm-dd
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
-export default App
+function clamp(n, a, b) {
+  return Math.max(a, Math.min(b, n));
+}
+
+function shuffle(arr) {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function loadProgress() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function saveProgress(p) {
+  localStorage.setItem(LS_KEY, JSON.stringify(p));
+}
+
+/** ---------- TTS: speak French word ---------- */
+function speakFrench(text) {
+  // Works best in Chrome/Safari. Must be triggered after user interaction.
+  if (!("speechSynthesis" in window)) return;
+
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = "fr-FR";
+  utter.rate = 0.92;
+  utter.pitch = 1.02;
+
+  // Try to pick a French voice if available
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  const frenchVoice =
+    voices.find((v) => v.lang?.toLowerCase().startsWith("fr")) ||
+    voices.find((v) => (v.name || "").toLowerCase().includes("french"));
+
+  if (frenchVoice) utter.voice = frenchVoice;
+
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utter);
+}
+
+/** ---------- App ---------- */
+export default function App() {
+  const [tab, setTab] = useState("flashcards"); // flashcards | quiz | game
+  const [toast, setToast] = useState("");
+  const toastTimer = useRef(null);
+
+  const [progress, setProgress] = useState(() => {
+    const existing = loadProgress();
+    if (existing) return existing;
+
+    // initial
+    return {
+      lastActiveDay: null,
+      streak: 0,
+      totalMinutes: 0,
+      totalWordsLearned: 0,
+      learnedWords: [], // array of fr strings
+      // daily buckets
+      daily: {
+        // [dayKey]: { minutes, wordsLearned, quizCorrect, quizTotal }
+      },
+    };
+  });
+
+  // session timer -> counts minutes while page is open
+  const sessionStartRef = useRef(Date.now());
+  const lastMinuteTickRef = useRef(Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - lastMinuteTickRef.current;
+      if (elapsed >= 60_000) {
+        const mins = Math.floor(elapsed / 60_000);
+        lastMinuteTickRef.current += mins * 60_000;
+        addMinutes(mins);
+      }
+    }, 2_000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    saveProgress(progress);
+  }, [progress]);
+
+  useEffect(() => {
+    // load voices (some browsers need a small delay)
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  }, []);
+
+  function showToast(msg) {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(""), 1800);
+  }
+
+  function ensureTodayBucket(p) {
+    const t = todayKey();
+    const daily = { ...(p.daily || {}) };
+    if (!daily[t]) {
+      daily[t] = { minutes: 0, wordsLearned: 0, quizCorrect: 0, quizTotal: 0 };
+    }
+    return { ...p, daily };
+  }
+
+  function touchStreak(p) {
+    const t = todayKey();
+    const last = p.lastActiveDay;
+
+    if (!last) {
+      return { ...p, lastActiveDay: t, streak: 1 };
+    }
+    if (last === t) return p;
+
+    // compute yesterday key
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const y = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+
+    if (last === y) {
+      return { ...p, lastActiveDay: t, streak: p.streak + 1 };
+    }
+    return { ...p, lastActiveDay: t, streak: 1 };
+  }
+
+  function addMinutes(mins) {
+    if (!mins) return;
+    setProgress((prev) => {
+      let p = ensureTodayBucket(prev);
+      p = touchStreak(p);
+      const t = todayKey();
+      const daily = { ...p.daily, [t]: { ...p.daily[t], minutes: p.daily[t].minutes + mins } };
+      return { ...p, daily, totalMinutes: p.totalMinutes + mins };
+    });
+  }
+
+  function markWordLearned(wordFr) {
+    setProgress((prev) => {
+      let p = ensureTodayBucket(prev);
+      p = touchStreak(p);
+      const t = todayKey();
+
+      const already = new Set(p.learnedWords || []);
+      if (already.has(wordFr)) return p;
+
+      const learnedWords = [...(p.learnedWords || []), wordFr];
+      const daily = {
+        ...p.daily,
+        [t]: { ...p.daily[t], wordsLearned: p.daily[t].wordsLearned + 1 },
+      };
+      return {
+        ...p,
+        learnedWords,
+        daily,
+        totalWordsLearned: (p.totalWordsLearned || 0) + 1,
+      };
+    });
+  }
+
+  function recordQuizResult(correct) {
+    setProgress((prev) => {
+      let p = ensureTodayBucket(prev);
+      p = touchStreak(p);
+      const t = todayKey();
+      const bucket = p.daily[t];
+      const daily = {
+        ...p.daily,
+        [t]: {
+          ...bucket,
+          quizTotal: bucket.quizTotal + 1,
+          quizCorrect: bucket.quizCorrect + (correct ? 1 : 0),
+        },
+      };
+      return { ...p, daily };
+    });
+  }
+
+  function resetAll() {
+    const fresh = {
+      lastActiveDay: null,
+      streak: 0,
+      totalMinutes: 0,
+      totalWordsLearned: 0,
+      learnedWords: [],
+      daily: {},
+    };
+    setProgress(fresh);
+    saveProgress(fresh);
+    showToast("Reset complete ✨");
+  }
+
+  const today = todayKey();
+  const todayBucket = progress.daily?.[today] || { minutes: 0, wordsLearned: 0, quizCorrect: 0, quizTotal: 0 };
+  const accuracy = todayBucket.quizTotal ? Math.round((todayBucket.quizCorrect / todayBucket.quizTotal) * 100) : 0;
+
+  return (
+    <div className="container">
+      <div className="header">
+        <div className="brand">
+          <div className="logo"><span>🇫🇷</span></div>
+          <div className="title">
+            <h1>French Café Night</h1>
+            <p>A playful French practice space (flashcards • quizzes • mouse & cheese)</p>
+          </div>
+        </div>
+        <div className="topActions">
+          <button className="button" onClick={() => { speakFrench("Bonjour !"); showToast("Voice check: Bonjour !"); }}>
+            🔊 Test voice
+          </button>
+          <button className="button" onClick={resetAll}>↩ Reset</button>
+        </div>
+      </div>
+
+      <div className="grid">
+        {/* Left: activities */}
+        <div className="card">
+          <div className="cardHead">
+            <div>
+              <h2>Activities</h2>
+              <p>Switch modes often. Small variety = faster learning + better motivation.</p>
+            </div>
+            <div className="row">
+              <span className="pill">🔥 Streak: <b style={{ color: "var(--text)" }}>{progress.streak}</b></span>
+              <span className="pill">📅 Today: <b style={{ color: "var(--text)" }}>{today}</b></span>
+            </div>
+          </div>
+
+          <div className="tabs">
+            <button className={`tab ${tab === "flashcards" ? "active" : ""}`} onClick={() => setTab("flashcards")}>
+              ✨ Flashcards
+            </button>
+            <button className={`tab ${tab === "quiz" ? "active" : ""}`} onClick={() => setTab("quiz")}>
+              🧠 Quiz
+            </button>
+            <button className={`tab ${tab === "game" ? "active" : ""}`} onClick={() => setTab("game")}>
+              🧀 Mouse & Cheese
+            </button>
+          </div>
+
+          <div className="content">
+            {tab === "flashcards" && (
+              <Flashcards
+                vocab={VOCAB}
+                onSpeak={(fr) => speakFrench(fr)}
+                onLearn={(fr) => { markWordLearned(fr); showToast(`Learned: ${fr}`); }}
+              />
+            )}
+            {tab === "quiz" && (
+              <Quiz
+                vocab={VOCAB}
+                onSpeak={(fr) => speakFrench(fr)}
+                onResult={(correct) => {
+                  recordQuizResult(correct);
+                  showToast(correct ? "Correct ✅" : "Not quite — try again 💜");
+                }}
+              />
+            )}
+            {tab === "game" && (
+              <MouseCheeseGame
+                vocab={VOCAB}
+                learnedSet={new Set(progress.learnedWords || [])}
+                onNewWord={(pair) => {
+                  // speak + record
+                  speakFrench(pair.fr);
+                  markWordLearned(pair.fr);
+                  showToast(`🧀 ${pair.fr} — ${pair.en}`);
+                }}
+              />
+            )}
+
+            <div className="hr" />
+            <p className="smallNote">
+              Tip: For the best voice-over, use Chrome or Safari and click once inside the page first (browser audio policy).
+              In the game, use <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span>.
+            </p>
+          </div>
+        </div>
+
+        {/* Right: progress */}
+        <div className="card">
+          <div className="cardHead">
+            <div>
+              <h2>Daily Progress</h2>
+              <p>Everything saves automatically on this device.</p>
+            </div>
+            <span className="badge">localStorage</span>
+          </div>
+
+          <div className="stats">
+            <div className="stat">
+              <div className="label">Today minutes</div>
+              <div className="value">{todayBucket.minutes}</div>
+              <div className="hint">Auto-counts while the tab is open.</div>
+            </div>
+            <div className="stat">
+              <div className="label">Today words learned</div>
+              <div className="value">{todayBucket.wordsLearned}</div>
+              <div className="hint">From any activity.</div>
+            </div>
+            <div className="stat">
+              <div className="label">Quiz accuracy (today)</div>
+              <div className="value">{accuracy}%</div>
+              <div className="hint">{todayBucket.quizCorrect}/{todayBucket.quizTotal} correct</div>
+            </div>
+            <div className="stat">
+              <div className="label">Total words learned</div>
+              <div className="value">{progress.totalWordsLearned}</div>
+              <div className="hint">Unique French words mastered.</div>
+            </div>
+          </div>
+
+          <div style={{ padding: "0 16px 16px" }}>
+            <div className="panel">
+              <p className="big">Tonight’s mini plan</p>
+              <p className="sub">5 mins flashcards → 5 mins quiz → 5 mins mouse & cheese. Repeat once.</p>
+              <div className="hr" />
+              <div className="row">
+                <span className="pill">⏱ Total minutes: <b style={{ color: "var(--text)" }}>{progress.totalMinutes}</b></span>
+                <span className="pill">📚 Learned: <b style={{ color: "var(--text)" }}>{(progress.learnedWords || []).length}</b></span>
+              </div>
+              <div className="hr" />
+              <p className="smallNote">
+                Learned words:{" "}
+                {(progress.learnedWords || []).slice(-12).reverse().map((w) => (
+                  <span key={w} className="badge" style={{ marginRight: 6, display: "inline-block", marginBottom: 6 }}>
+                    {w}
+                  </span>
+                ))}
+                {(!progress.learnedWords || progress.learnedWords.length === 0) && (
+                  <span className="smallNote">Start playing to collect cheese 🧀</span>
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`toast ${toast ? "show" : ""}`}>
+        <span>✨</span>
+        <span>{toast}</span>
+      </div>
+    </div>
+  );
+}
+
+/** ---------- Flashcards ---------- */
+function Flashcards({ vocab, onSpeak, onLearn }) {
+  const [i, setI] = useState(0);
+  const [showMeaning, setShowMeaning] = useState(false);
+
+  const card = vocab[i % vocab.length];
+
+  return (
+    <div className="flash">
+      <div className="flashCard" onClick={() => setShowMeaning((s) => !s)} role="button" tabIndex={0}>
+        <div className="flashWord">{card.fr}</div>
+        <div className="flashMeaning">{showMeaning ? card.en : "Tap to reveal meaning"}</div>
+        <div className="flashMeta">
+          <span>Card {i + 1}/{vocab.length}</span>
+          <span>Click card to flip</span>
+        </div>
+      </div>
+
+      <div className="row">
+        <button className="button" onClick={() => { onSpeak(card.fr); }}>
+          🔊 Speak
+        </button>
+        <button className="button" onClick={() => { onLearn(card.fr); }}>
+          ✅ Mark learned
+        </button>
+        <button className="button" onClick={() => { setI((n) => (n - 1 + vocab.length) % vocab.length); setShowMeaning(false); }}>
+          ← Prev
+        </button>
+        <button className="button" onClick={() => { setI((n) => (n + 1) % vocab.length); setShowMeaning(false); }}>
+          Next →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** ---------- Quiz ---------- */
+function Quiz({ vocab, onSpeak, onResult }) {
+  const [q, setQ] = useState(() => makeQuestion(vocab));
+  const [locked, setLocked] = useState(false);
+  const [feedback, setFeedback] = useState("");
+
+  function pick(choice) {
+    if (locked) return;
+    const correct = choice === q.answer;
+    setLocked(true);
+    setFeedback(correct ? "Correct ✅" : `Not quite — answer: ${q.answer}`);
+    onResult(correct);
+
+    setTimeout(() => {
+      setQ(makeQuestion(vocab));
+      setLocked(false);
+      setFeedback("");
+    }, 900);
+  }
+
+  return (
+    <div className="panel">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <div>
+          <p className="big" style={{ marginBottom: 2 }}>{q.prompt}</p>
+          <p className="sub" style={{ marginTop: 0 }}>Choose the correct French word.</p>
+        </div>
+        <button className="button" onClick={() => onSpeak(q.answer)}>🔊 Speak answer</button>
+      </div>
+
+      <div className="hr" />
+
+      <div className="choiceGrid">
+        {q.choices.map((c) => (
+          <div key={c} className="choice" onClick={() => pick(c)}>
+            <b style={{ fontSize: 16 }}>{c}</b>
+          </div>
+        ))}
+      </div>
+
+      <div className="hr" />
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="badge">English → French</span>
+        <span className="smallNote">{feedback}</span>
+      </div>
+    </div>
+  );
+}
+
+function makeQuestion(vocab) {
+  const correct = vocab[Math.floor(Math.random() * vocab.length)];
+  const distractors = shuffle(vocab.filter((v) => v.fr !== correct.fr)).slice(0, 3);
+  const choices = shuffle([correct.fr, ...distractors.map((d) => d.fr)]);
+  return {
+    prompt: `“${correct.en}” in French is…`,
+    answer: correct.fr,
+    choices,
+  };
+}
+
+/** ---------- Mouse & Cheese Game (Snake-style) ---------- */
+function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
+  const canvasRef = useRef(null);
+  const [running, setRunning] = useState(false);
+  const [score, setScore] = useState(0);
+  const [lastWord, setLastWord] = useState(null);
+  const [speed, setSpeed] = useState(7); // frames per second-ish
+
+  // game refs (so we don't re-render on every tick)
+  const dirRef = useRef({ x: 1, y: 0 });
+  const nextDirRef = useRef({ x: 1, y: 0 });
+  const mouseRef = useRef([{ x: 8, y: 8 }]); // segments
+  const cheeseRef = useRef({ x: 14, y: 10 });
+  const gridRef = useRef({ w: 24, h: 16 });
+  const deadRef = useRef(false);
+
+  // pick next vocab word: prefer unlearned
+  const pickWord = useMemo(() => {
+    const unlearned = vocab.filter((v) => !learnedSet.has(v.fr));
+    const pool = unlearned.length ? unlearned : vocab;
+    return () => pool[Math.floor(Math.random() * pool.length)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vocab, learnedSet.size]);
+
+  // key controls
+  useEffect(() => {
+    function onKeyDown(e) {
+      const k = e.key;
+      const isArrow = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(k);
+      if (isArrow) e.preventDefault();
+
+      const cur = dirRef.current;
+      let nd = null;
+      if (k === "ArrowUp") nd = { x: 0, y: -1 };
+      if (k === "ArrowDown") nd = { x: 0, y: 1 };
+      if (k === "ArrowLeft") nd = { x: -1, y: 0 };
+      if (k === "ArrowRight") nd = { x: 1, y: 0 };
+
+      if (!nd) return;
+
+      // prevent reversing into itself
+      if (mouseRef.current.length > 1 && nd.x === -cur.x && nd.y === -cur.y) return;
+
+      nextDirRef.current = nd;
+    }
+    window.addEventListener("keydown", onKeyDown, { passive: false });
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // place cheese not on mouse
+  function placeCheese() {
+    const { w, h } = gridRef.current;
+    const occupied = new Set(mouseRef.current.map((s) => `${s.x},${s.y}`));
+    let x, y;
+    do {
+      x = Math.floor(Math.random() * w);
+      y = Math.floor(Math.random() * h);
+    } while (occupied.has(`${x},${y}`));
+    cheeseRef.current = { x, y };
+  }
+
+  function reset() {
+    dirRef.current = { x: 1, y: 0 };
+    nextDirRef.current = { x: 1, y: 0 };
+    mouseRef.current = [{ x: 8, y: 8 }];
+    cheeseRef.current = { x: 14, y: 10 };
+    deadRef.current = false;
+    setScore(0);
+    setLastWord(null);
+  }
+
+  // render loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    const scale = 24; // pixels per tile
+    const { w, h } = gridRef.current;
+    canvas.width = w * scale;
+    canvas.height = h * scale;
+
+    let lastTime = 0;
+    let acc = 0;
+    const step = 1000 / speed;
+
+    function drawTile(x, y, kind) {
+      const px = x * scale;
+      const py = y * scale;
+
+      // background grid
+      ctx.fillStyle = "rgba(255,255,255,.03)";
+      ctx.fillRect(px, py, scale, scale);
+
+      if (kind === "mouse") {
+        // mouse body
+        ctx.fillStyle = "rgba(124,92,255,.9)";
+        ctx.fillRect(px + 3, py + 3, scale - 6, scale - 6);
+
+        // ears
+        ctx.fillStyle = "rgba(255,90,165,.9)";
+        ctx.fillRect(px + 5, py + 5, 6, 6);
+        ctx.fillRect(px + scale - 11, py + 5, 6, 6);
+      }
+      if (kind === "head") {
+        ctx.fillStyle = "rgba(61,255,176,.92)";
+        ctx.fillRect(px + 2, py + 2, scale - 4, scale - 4);
+        // eyes
+        ctx.fillStyle = "rgba(0,0,0,.55)";
+        ctx.fillRect(px + 7, py + 8, 3, 3);
+        ctx.fillRect(px + scale - 10, py + 8, 3, 3);
+      }
+      if (kind === "cheese") {
+        ctx.fillStyle = "rgba(255,213,107,.95)";
+        ctx.fillRect(px + 5, py + 5, scale - 10, scale - 10);
+        // holes
+        ctx.fillStyle = "rgba(0,0,0,.20)";
+        ctx.fillRect(px + 9, py + 10, 3, 3);
+        ctx.fillRect(px + 14, py + 13, 3, 3);
+        ctx.fillRect(px + 11, py + 15, 3, 3);
+      }
+    }
+
+    function draw() {
+      // clear
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // subtle vignette
+      ctx.fillStyle = "rgba(0,0,0,.12)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // grid and pieces
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          drawTile(x, y, null);
+        }
+      }
+
+      // cheese
+      drawTile(cheeseRef.current.x, cheeseRef.current.y, "cheese");
+
+      // mouse
+      const mouse = mouseRef.current;
+      mouse.forEach((seg, idx) => drawTile(seg.x, seg.y, idx === 0 ? "head" : "mouse"));
+
+      // overlay if dead
+      if (deadRef.current) {
+        ctx.fillStyle = "rgba(0,0,0,.55)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "rgba(255,255,255,.92)";
+        ctx.font = "bold 22px system-ui";
+        ctx.fillText("Game Over", 18, 40);
+        ctx.font = "14px system-ui";
+        ctx.fillText("Press Start to try again.", 18, 62);
+      }
+    }
+
+    function tick() {
+      if (deadRef.current) return;
+
+      // apply queued direction
+      dirRef.current = nextDirRef.current;
+
+      const mouse = mouseRef.current;
+      const head = mouse[0];
+      const { x: dx, y: dy } = dirRef.current;
+      const { w, h } = gridRef.current;
+
+      const next = { x: head.x + dx, y: head.y + dy };
+
+      // wrap-around edges (friendlier)
+      if (next.x < 0) next.x = w - 1;
+      if (next.x >= w) next.x = 0;
+      if (next.y < 0) next.y = h - 1;
+      if (next.y >= h) next.y = 0;
+
+      // collision with self
+      const hitSelf = mouse.some((s, idx) => idx !== 0 && s.x === next.x && s.y === next.y);
+      if (hitSelf) {
+        deadRef.current = true;
+        return;
+      }
+
+      mouse.unshift(next); // new head
+
+      // cheese?
+      if (next.x === cheeseRef.current.x && next.y === cheeseRef.current.y) {
+        setScore((s) => s + 1);
+
+        // speak new word + show it
+        const pair = pickWord();
+        setLastWord(pair);
+        onNewWord(pair);
+
+        placeCheese();
+
+        // slight speed-up over time
+        setSpeed((sp) => clamp(sp + 0.25, 6, 12));
+      } else {
+        mouse.pop(); // normal move (no growth)
+      }
+    }
+
+    function loop(ts) {
+      if (!running) {
+        draw();
+        requestAnimationFrame(loop);
+        return;
+      }
+      if (!lastTime) lastTime = ts;
+      const dt = ts - lastTime;
+      lastTime = ts;
+      acc += dt;
+
+      while (acc >= step) {
+        tick();
+        acc -= step;
+      }
+
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    const raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, speed, pickWord, onNewWord]);
+
+  return (
+    <div className="canvasWrap">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span className="pill">Score: <b style={{ color: "var(--text)" }}>{score}</b></span>
+        <span className="pill">
+          Controls: <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span>
+        </span>
+      </div>
+
+      <div className="canvasBox">
+        <canvas ref={canvasRef} />
+      </div>
+
+      <div className="row">
+        {!running ? (
+          <button
+            className="button"
+            onClick={() => {
+              reset();
+              setRunning(true);
+              // prime TTS by speaking a tiny phrase once (helps some browsers)
+              speakFrench("C'est parti !");
+            }}
+          >
+            ▶ Start
+          </button>
+        ) : (
+          <button className="button" onClick={() => setRunning(false)}>⏸ Pause</button>
+        )}
+        <button className="button" onClick={() => { reset(); setRunning(false); }}>
+          ↩ Reset
+        </button>
+      </div>
+
+      <div className="panel">
+        <p className="big" style={{ marginBottom: 4 }}>Word drop (voice-over)</p>
+        <p className="sub" style={{ marginTop: 0 }}>
+          Eat cheese to hear a new French word. Repeat it out loud while you keep playing.
+        </p>
+        <div className="hr" />
+        {lastWord ? (
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <div>
+              <div style={{ fontSize: 22, fontWeight: 900 }}>{lastWord.fr}</div>
+              <div style={{ color: "var(--muted)", marginTop: 4 }}>{lastWord.en}</div>
+            </div>
+            <button className="button" onClick={() => speakFrench(lastWord.fr)}>🔊 Repeat</button>
+          </div>
+        ) : (
+          <p className="smallNote">No word yet — grab the first cheese 🧀</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
