@@ -8,34 +8,292 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
  * - Each cheese = speaks a new French word via Web Speech API (TTS)
  */
 
-/** A friendly starter vocab set (expand anytime) */
-const VOCAB = [
-  { fr: "bonjour", en: "hello" },
-  { fr: "merci", en: "thank you" },
-  { fr: "s’il vous plaît", en: "please" },
-  { fr: "pardon", en: "sorry / excuse me" },
-  { fr: "au revoir", en: "goodbye" },
-  { fr: "oui", en: "yes" },
-  { fr: "non", en: "no" },
-  { fr: "eau", en: "water" },
-  { fr: "pain", en: "bread" },
-  { fr: "fromage", en: "cheese" },
-  { fr: "chat", en: "cat" },
-  { fr: "chien", en: "dog" },
-  { fr: "maison", en: "house" },
-  { fr: "famille", en: "family" },
-  { fr: "amour", en: "love" },
-  { fr: "café", en: "coffee" },
-  { fr: "thé", en: "tea" },
-  { fr: "où", en: "where" },
-  { fr: "ici", en: "here" },
-  { fr: "maintenant", en: "now" },
-  { fr: "petit", en: "small" },
-  { fr: "grand", en: "big" },
-  { fr: "beau", en: "beautiful" },
-  { fr: "rapide", en: "fast" },
-  { fr: "lent", en: "slow" },
+/** Themed vocab packs (expand anytime) */
+const THEMED_VOCAB = [
+  {
+    theme: "Greetings & politeness",
+    words: [
+      { fr: "bonjour", en: "hello" },
+      { fr: "salut", en: "hi" },
+      { fr: "bonsoir", en: "good evening" },
+      { fr: "au revoir", en: "goodbye" },
+      { fr: "merci", en: "thank you" },
+      { fr: "s’il vous plaît", en: "please" },
+      { fr: "de rien", en: "you’re welcome" },
+      { fr: "pardon", en: "sorry / excuse me" },
+      { fr: "oui", en: "yes" },
+      { fr: "non", en: "no" },
+    ],
+  },
+  {
+    theme: "Introductions",
+    words: [
+      { fr: "je m’appelle…", en: "my name is…" },
+      { fr: "et vous ?", en: "and you?" },
+      { fr: "enchanté(e)", en: "nice to meet you" },
+      { fr: "je suis…", en: "I am…" },
+      { fr: "tu es…", en: "you are…" },
+    ],
+  },
+  {
+    theme: "Question words",
+    words: [
+      { fr: "qui", en: "who" },
+      { fr: "quoi", en: "what" },
+      { fr: "où", en: "where" },
+      { fr: "quand", en: "when" },
+      { fr: "pourquoi", en: "why" },
+      { fr: "comment", en: "how" },
+      { fr: "combien", en: "how many / how much" },
+    ],
+  },
+  {
+    theme: "Numbers 0–20",
+    words: [
+      { fr: "zéro", en: "zero" },
+      { fr: "un", en: "one" },
+      { fr: "deux", en: "two" },
+      { fr: "trois", en: "three" },
+      { fr: "quatre", en: "four" },
+      { fr: "cinq", en: "five" },
+      { fr: "six", en: "six" },
+      { fr: "sept", en: "seven" },
+      { fr: "huit", en: "eight" },
+      { fr: "neuf", en: "nine" },
+      { fr: "dix", en: "ten" },
+      { fr: "onze", en: "eleven" },
+      { fr: "douze", en: "twelve" },
+      { fr: "treize", en: "thirteen" },
+      { fr: "quatorze", en: "fourteen" },
+      { fr: "quinze", en: "fifteen" },
+      { fr: "seize", en: "sixteen" },
+      { fr: "dix-sept", en: "seventeen" },
+      { fr: "dix-huit", en: "eighteen" },
+      { fr: "dix-neuf", en: "nineteen" },
+      { fr: "vingt", en: "twenty" },
+    ],
+  },
+  {
+    theme: "Family & relationships",
+    words: [
+      { fr: "famille", en: "family" },
+      { fr: "mère", en: "mother" },
+      { fr: "père", en: "father" },
+      { fr: "sœur", en: "sister" },
+      { fr: "frère", en: "brother" },
+      { fr: "ami(e)", en: "friend" },
+      { fr: "couple", en: "couple" },
+    ],
+  },
+  {
+    theme: "Professions",
+    words: [
+      { fr: "professeur", en: "teacher" },
+      { fr: "médecin", en: "doctor" },
+      { fr: "ingénieur", en: "engineer" },
+      { fr: "cuisinier", en: "cook" },
+      { fr: "étudiant", en: "student" },
+      { fr: "serveur", en: "waiter" },
+      { fr: "artiste", en: "artist" },
+    ],
+  },
+  {
+    theme: "Describing people",
+    words: [
+      { fr: "sympa", en: "nice" },
+      { fr: "drôle", en: "funny" },
+      { fr: "jeune", en: "young" },
+      { fr: "vieux", en: "old" },
+      { fr: "grand", en: "tall / big" },
+      { fr: "petit", en: "small / short" },
+      { fr: "beau", en: "handsome / beautiful" },
+      { fr: "gentil", en: "kind" },
+    ],
+  },
+  {
+    theme: "Daily activities",
+    words: [
+      { fr: "se lever", en: "to get up" },
+      { fr: "travailler", en: "to work" },
+      { fr: "étudier", en: "to study" },
+      { fr: "faire du sport", en: "to exercise" },
+      { fr: "se doucher", en: "to shower" },
+      { fr: "se coucher", en: "to go to bed" },
+    ],
+  },
+  {
+    theme: "Common verbs",
+    words: [
+      { fr: "aller", en: "to go" },
+      { fr: "manger", en: "to eat" },
+      { fr: "boire", en: "to drink" },
+      { fr: "aimer", en: "to like" },
+      { fr: "vouloir", en: "to want" },
+      { fr: "dormir", en: "to sleep" },
+    ],
+  },
+  {
+    theme: "Time words",
+    words: [
+      { fr: "aujourd’hui", en: "today" },
+      { fr: "demain", en: "tomorrow" },
+      { fr: "hier", en: "yesterday" },
+      { fr: "maintenant", en: "now" },
+      { fr: "plus tard", en: "later" },
+      { fr: "matin", en: "morning" },
+      { fr: "soir", en: "evening" },
+    ],
+  },
+  {
+    theme: "Food & drinks",
+    words: [
+      { fr: "eau", en: "water" },
+      { fr: "café", en: "coffee" },
+      { fr: "thé", en: "tea" },
+      { fr: "pain", en: "bread" },
+      { fr: "fromage", en: "cheese" },
+      { fr: "poulet", en: "chicken" },
+      { fr: "poisson", en: "fish" },
+      { fr: "salade", en: "salad" },
+    ],
+  },
+  {
+    theme: "Meals",
+    words: [
+      { fr: "petit déjeuner", en: "breakfast" },
+      { fr: "déjeuner", en: "lunch" },
+      { fr: "dîner", en: "dinner" },
+      { fr: "dessert", en: "dessert" },
+      { fr: "plat du jour", en: "dish of the day" },
+    ],
+  },
+  {
+    theme: "Ordering phrases",
+    words: [
+      { fr: "je voudrais…", en: "I would like…" },
+      { fr: "le menu", en: "the menu" },
+      { fr: "l’addition", en: "the bill" },
+      { fr: "c’est combien ?", en: "how much is it?" },
+      { fr: "s’il vous plaît", en: "please" },
+    ],
+  },
+  {
+    theme: "City places",
+    words: [
+      { fr: "hôtel", en: "hotel" },
+      { fr: "gare", en: "station" },
+      { fr: "rue", en: "street" },
+      { fr: "musée", en: "museum" },
+      { fr: "pharmacie", en: "pharmacy" },
+      { fr: "restaurant", en: "restaurant" },
+    ],
+  },
+  {
+    theme: "Directions",
+    words: [
+      { fr: "à gauche", en: "left" },
+      { fr: "à droite", en: "right" },
+      { fr: "tout droit", en: "straight ahead" },
+      { fr: "près", en: "near" },
+      { fr: "loin", en: "far" },
+    ],
+  },
+  {
+    theme: "Transportation",
+    words: [
+      { fr: "bus", en: "bus" },
+      { fr: "train", en: "train" },
+      { fr: "métro", en: "subway" },
+      { fr: "taxi", en: "taxi" },
+      { fr: "billet", en: "ticket" },
+    ],
+  },
+  {
+    theme: "Clothing & everyday objects",
+    words: [
+      { fr: "chemise", en: "shirt" },
+      { fr: "pantalon", en: "pants" },
+      { fr: "robe", en: "dress" },
+      { fr: "chaussures", en: "shoes" },
+      { fr: "sac", en: "bag" },
+    ],
+  },
+  {
+    theme: "Prices",
+    words: [
+      { fr: "cher", en: "expensive" },
+      { fr: "bon marché", en: "cheap" },
+      { fr: "prix", en: "price" },
+      { fr: "taille", en: "size" },
+    ],
+  },
+  {
+    theme: "Paying & returning",
+    words: [
+      { fr: "carte", en: "card" },
+      { fr: "espèces", en: "cash" },
+      { fr: "reçu", en: "receipt" },
+      { fr: "remboursement", en: "refund" },
+    ],
+  },
+  {
+    theme: "Body parts",
+    words: [
+      { fr: "tête", en: "head" },
+      { fr: "ventre", en: "stomach" },
+      { fr: "bras", en: "arm" },
+      { fr: "jambe", en: "leg" },
+      { fr: "dos", en: "back" },
+    ],
+  },
+  {
+    theme: "Symptoms",
+    words: [
+      { fr: "douleur", en: "pain" },
+      { fr: "fièvre", en: "fever" },
+      { fr: "fatigué(e)", en: "tired" },
+      { fr: "malade", en: "sick" },
+    ],
+  },
+  {
+    theme: "Pharmacy / doctor phrases",
+    words: [
+      { fr: "au secours !", en: "help!" },
+      { fr: "docteur", en: "doctor" },
+      { fr: "médicament", en: "medicine" },
+      { fr: "j’ai mal", en: "it hurts / I’m in pain" },
+    ],
+  },
+  {
+    theme: "Feelings",
+    words: [
+      { fr: "heureux", en: "happy" },
+      { fr: "triste", en: "sad" },
+      { fr: "stressé(e)", en: "stressed" },
+      { fr: "calme", en: "calm" },
+    ],
+  },
+  {
+    theme: "Likes & dislikes",
+    words: [
+      { fr: "j’aime", en: "I like" },
+      { fr: "j’adore", en: "I love" },
+      { fr: "je n’aime pas", en: "I don’t like" },
+      { fr: "je préfère", en: "I prefer" },
+    ],
+  },
+  {
+    theme: "Opinions",
+    words: [
+      { fr: "je pense que…", en: "I think that…" },
+      { fr: "à mon avis", en: "in my opinion" },
+      { fr: "c’est bien", en: "it’s good" },
+      { fr: "c’est mauvais", en: "it’s bad" },
+    ],
+  },
 ];
+
+const VOCAB = THEMED_VOCAB.flatMap((pack) => pack.words);
 
 const LS_KEY = "frenchForHer.progress.v1";
 
@@ -101,6 +359,7 @@ function speakFrench(text) {
 /** ---------- App ---------- */
 export default function App() {
   const [tab, setTab] = useState("flashcards"); // flashcards | quiz | game
+  const [themeFilter, setThemeFilter] = useState("All");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
 
@@ -258,6 +517,12 @@ export default function App() {
   const todayBucket = progress.daily?.[today] || { minutes: 0, wordsLearned: 0, quizCorrect: 0, quizTotal: 0 };
   const accuracy = todayBucket.quizTotal ? Math.round((todayBucket.quizCorrect / todayBucket.quizTotal) * 100) : 0;
 
+  const activeVocab = useMemo(() => {
+    if (themeFilter === "All") return VOCAB;
+    const pack = THEMED_VOCAB.find((t) => t.theme === themeFilter);
+    return pack?.words?.length ? pack.words : VOCAB;
+  }, [themeFilter]);
+
   return (
     <div className="container">
       <div className="header">
@@ -302,17 +567,37 @@ export default function App() {
             </button>
           </div>
 
+          <div className="themeRow">
+            <div className="smallNote">Theme</div>
+            <div className="themeControls">
+              <select
+                className="themeSelect"
+                value={themeFilter}
+                onChange={(e) => setThemeFilter(e.target.value)}
+                aria-label="Select vocabulary theme"
+              >
+                <option value="All">All</option>
+                {THEMED_VOCAB.map((pack) => (
+                  <option key={pack.theme} value={pack.theme}>{pack.theme}</option>
+                ))}
+              </select>
+              <span className="pill">Words: <b style={{ color: "var(--text)" }}>{activeVocab.length}</b></span>
+            </div>
+          </div>
+
           <div className="content">
             {tab === "flashcards" && (
               <Flashcards
-                vocab={VOCAB}
+                key={`flash-${themeFilter}`}
+                vocab={activeVocab}
                 onSpeak={(fr) => speakFrench(fr)}
                 onLearn={(fr) => { markWordLearned(fr); showToast(`Learned: ${fr}`); }}
               />
             )}
             {tab === "quiz" && (
               <Quiz
-                vocab={VOCAB}
+                key={`quiz-${themeFilter}`}
+                vocab={activeVocab}
                 onSpeak={(fr) => speakFrench(fr)}
                 onResult={(correct) => {
                   recordQuizResult(correct);
@@ -322,7 +607,7 @@ export default function App() {
             )}
             {tab === "game" && (
               <MouseCheeseGame
-                vocab={VOCAB}
+                vocab={activeVocab}
                 learnedSet={new Set(progress.learnedWords || [])}
                 onNewWord={(pair) => {
                   // speak + record
@@ -614,8 +899,8 @@ function MouseCheeseGame({ vocab, learnedSet, onNewWord }) {
         ctx.fillRect(px + 2, py + 2, scale - 4, scale - 4);
         // eyes
         ctx.fillStyle = "rgba(0,0,0,.55)";
-        ctx.fillRect(px + 7, py + 8, 3, 3);
-        ctx.fillRect(px + scale - 10, py + 8, 3, 3);
+        ctx.fillRect(px + 5, py + 7, 5, 5);
+        ctx.fillRect(px + scale - 10, py + 7, 5, 5);
       }
       if (kind === "cheese") {
         ctx.fillStyle = "rgba(255,213,107,.95)";

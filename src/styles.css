@@ -150,7 +150,7 @@ a{ color:inherit; }
   border-color: rgba(255,255,255,.22);
 }
 .content{
-  padding: 0 16px 16px;
+  padding: 6px 16px 16px;
 }
 
 .stats{
@@ -339,3 +339,35 @@ canvas{
 }
 
 .smallNote{ color: var(--muted); font-size: 12px; line-height:1.35; }
+
+.themeRow{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap: 10px;
+  flex-wrap:wrap;
+  margin: 4px 0 12px;
+  padding: 0 16px;
+}
+.themeControls{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.themeSelect{
+  border:1px solid rgba(255,255,255,.12);
+  background: rgba(20,17,37,.55);
+  backdrop-filter: blur(10px);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 10px 12px;
+  min-width: 220px;
+  cursor:pointer;
+  box-shadow: 0 10px 35px rgba(0,0,0,.28);
+  appearance: none;
+}
+.themeSelect:focus{
+  outline:none;
+  border-color: rgba(255,255,255,.26);
+}
