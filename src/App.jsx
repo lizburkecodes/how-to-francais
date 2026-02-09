@@ -731,7 +731,7 @@ export default function App() {
         <div className="brand">
           <div className="logo"><span>🇫🇷💋</span></div>
           <div className="title">
-            <h1>How to French</h1>
+            <h1>How to: French</h1>
             <p>A playful French practice space (flashcards • quizzes • mouse & cheese)</p>
           </div>
         </div>
@@ -745,161 +745,172 @@ export default function App() {
         </div>
       </div>
 
-      <div className="grid">
-        {/* Left: activities */}
-        <div className="card">
-          <div className="cardHead">
-            <div>
-              <h2>Activities</h2>
-              <p>Switch modes often. Small variety = faster learning + better motivation.</p>
-            </div>
-            <div className="row">
-              <span className="pill">🔥 Streak: <b style={{ color: "var(--text)" }}>{progress.streak}</b></span>
-              <span className="pill">📅 Today: <b style={{ color: "var(--text)" }}>{today}</b></span>
-            </div>
-          </div>
-
-          <div className="tabs">
-            <button className={`tab ${tab === "flashcards" ? "active" : ""}`} onClick={() => setTab("flashcards")}>
-              ✨ Flashcards
-            </button>
-            <button className={`tab ${tab === "quiz" ? "active" : ""}`} onClick={() => setTab("quiz")}>
-              🧠 Quiz
-            </button>
-            <button className={`tab ${tab === "game" ? "active" : ""}`} onClick={() => setTab("game")}>
-              🧀 Mouse & Cheese
-            </button>
-            <button className={`tab ${tab === "pronounce" ? "active" : ""}`} onClick={() => setTab("pronounce")}>
-              🗣️ Pronunciation
-            </button>
-          </div>
-
-          <div className="themeRow">
-            <div className="smallNote">Theme</div>
-            <div className="themeControls">
-              <select
-                className="themeSelect"
-                value={themeFilter}
-                onChange={(e) => setThemeFilter(e.target.value)}
-                aria-label="Select vocabulary theme"
-              >
-                <option value="All">All</option>
-                {THEMED_VOCAB.map((pack) => (
-                  <option key={pack.theme} value={pack.theme}>{pack.theme}</option>
-                ))}
-              </select>
-              <span className="pill">Words: <b style={{ color: "var(--text)" }}>{activeVocab.length}</b></span>
-            </div>
-          </div>
-
-          <div className="content">
-            {tab === "flashcards" && (
-              <Flashcards
-                key={`flash-${themeFilter}`}
-                vocab={activeVocab}
-                onSpeak={(fr) => speakFrench(fr)}
-                onLearn={(fr) => { markWordLearned(fr); showToast(`Learned: ${fr}`); }}
-              />
-            )}
-            {tab === "quiz" && (
-              <Quiz
-                key={`quiz-${themeFilter}`}
-                vocab={activeVocab}
-                onSpeak={(fr) => speakFrench(fr)}
-                onResult={(correct) => {
-                  recordQuizResult(correct);
-                  showToast(correct ? "Correct ✅" : "Not quite — try again 💜");
-                }}
-              />
-            )}
-            {tab === "game" && (
-              <MouseCheeseGame
-                vocab={activeVocab}
-                learnedSet={new Set(progress.learnedWords || [])}
-                onNewWord={(pair) => {
-                  // speak + record
-                  speakFrench(pair.fr);
-                  markWordLearned(pair.fr);
-                  showToast(`🧀 ${pair.fr} — ${pair.en}`);
-                }}
-              />
-            )}
-            {tab === "pronounce" && (
-              <PronunciationPractice
-                vocab={VOCAB}
-                onSpeak={(fr) => speakFrench(fr)}
-                onLearn={(fr) => {
-                  markWordLearned(fr);
-                  showToast(`Learned: ${fr}`);
-                }}
-              />
-            )}
-            <div className="hr" />
-            <p className="smallNote">
-              Tip: For the best voice-over, use Chrome or Safari and click once inside the page first (browser audio policy).
-              In the game, use   <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span> .
-            </p>
-          </div>
-        </div>
-
-        {/* Right: progress */}
-        <div className="card">
-          <div className="cardHead">
-            <div>
-              <h2>Daily Progress</h2>
-              <p>Everything saves automatically on this device.</p>
-            </div>
-            <span className="badge">localStorage</span>
-          </div>
-
-          <div className="stats">
-            <div className="stat">
-              <div className="label">Today minutes</div>
-              <div className="value">{todayBucket.minutes}</div>
-              <div className="hint">Auto-counts while the tab is open.</div>
-            </div>
-            <div className="stat">
-              <div className="label">Today words learned</div>
-              <div className="value">{todayBucket.wordsLearned}</div>
-              <div className="hint">From any activity.</div>
-            </div>
-            <div className="stat">
-              <div className="label">Quiz accuracy (today)</div>
-              <div className="value">{accuracy}%</div>
-              <div className="hint">{todayBucket.quizCorrect}/{todayBucket.quizTotal} correct</div>
-            </div>
-            <div className="stat">
-              <div className="label">Total words learned</div>
-              <div className="value">{progress.totalWordsLearned}</div>
-              <div className="hint">Unique French words mastered.</div>
-            </div>
-          </div>
-
-          <div style={{ padding: "0 16px 16px" }}>
-            <div className="panel">
-              <p className="big">Tonight’s mini plan</p>
-              <p className="sub">5 mins flashcards → 5 mins quiz → 5 mins mouse & cheese. Repeat once.</p>
-              <div className="hr" />
-              <div className="row">
-                <span className="pill">⏱ Total minutes: <b style={{ color: "var(--text)" }}>{progress.totalMinutes}</b></span>
-                <span className="pill">📚 Learned: <b style={{ color: "var(--text)" }}>{(progress.learnedWords || []).length}</b></span>
+      {user ? (
+        <div className="grid">
+          {/* Left: activities */}
+          <div className="card">
+            <div className="cardHead">
+              <div>
+                <h2>Activities</h2>
+                <p>Switch modes often. Small variety = faster learning + better motivation.</p>
               </div>
+              <div className="row">
+                <span className="pill">🔥 Streak: <b style={{ color: "var(--text)" }}>{progress.streak}</b></span>
+                <span className="pill">📅 Today: <b style={{ color: "var(--text)" }}>{today}</b></span>
+              </div>
+            </div>
+
+            <div className="tabs">
+              <button className={`tab ${tab === "flashcards" ? "active" : ""}`} onClick={() => setTab("flashcards")}>
+                ✨ Flashcards
+              </button>
+              <button className={`tab ${tab === "quiz" ? "active" : ""}`} onClick={() => setTab("quiz")}>
+                🧠 Quiz
+              </button>
+              <button className={`tab ${tab === "game" ? "active" : ""}`} onClick={() => setTab("game")}>
+                🧀 Mouse & Cheese
+              </button>
+              <button className={`tab ${tab === "pronounce" ? "active" : ""}`} onClick={() => setTab("pronounce")}>
+                🗣️ Pronunciation
+              </button>
+            </div>
+
+            <div className="themeRow">
+              <div className="smallNote">Theme</div>
+              <div className="themeControls">
+                <select
+                  className="themeSelect"
+                  value={themeFilter}
+                  onChange={(e) => setThemeFilter(e.target.value)}
+                  aria-label="Select vocabulary theme"
+                >
+                  <option value="All">All</option>
+                  {THEMED_VOCAB.map((pack) => (
+                    <option key={pack.theme} value={pack.theme}>{pack.theme}</option>
+                  ))}
+                </select>
+                <span className="pill">Words: <b style={{ color: "var(--text)" }}>{activeVocab.length}</b></span>
+              </div>
+            </div>
+
+            <div className="content">
+              {tab === "flashcards" && (
+                <Flashcards
+                  key={`flash-${themeFilter}`}
+                  vocab={activeVocab}
+                  onSpeak={(fr) => speakFrench(fr)}
+                  onLearn={(fr) => { markWordLearned(fr); showToast(`Learned: ${fr}`); }}
+                />
+              )}
+              {tab === "quiz" && (
+                <Quiz
+                  key={`quiz-${themeFilter}`}
+                  vocab={activeVocab}
+                  onSpeak={(fr) => speakFrench(fr)}
+                  onResult={(correct) => {
+                    recordQuizResult(correct);
+                    showToast(correct ? "Correct ✅" : "Not quite — try again 💜");
+                  }}
+                />
+              )}
+              {tab === "game" && (
+                <MouseCheeseGame
+                  vocab={activeVocab}
+                  learnedSet={new Set(progress.learnedWords || [])}
+                  onNewWord={(pair) => {
+                    // speak + record
+                    speakFrench(pair.fr);
+                    markWordLearned(pair.fr);
+                    showToast(`🧀 ${pair.fr} — ${pair.en}`);
+                  }}
+                />
+              )}
+              {tab === "pronounce" && (
+                <PronunciationPractice
+                  vocab={VOCAB}
+                  onSpeak={(fr) => speakFrench(fr)}
+                  onLearn={(fr) => {
+                    markWordLearned(fr);
+                    showToast(`Learned: ${fr}`);
+                  }}
+                />
+              )}
               <div className="hr" />
               <p className="smallNote">
-                Learned words:{" "}
-                {(progress.learnedWords || []).slice(-12).reverse().map((w) => (
-                  <span key={w} className="badge" style={{ marginRight: 6, display: "inline-block", marginBottom: 6 }}>
-                    {w}
-                  </span>
-                ))}
-                {(!progress.learnedWords || progress.learnedWords.length === 0) && (
-                  <span className="smallNote">Start playing to collect cheese 🧀</span>
-                )}
+                Tip: For the best voice-over, use Chrome or Safari and click once inside the page first (browser audio policy).
+                In the game, use   <span className="kbd">↑</span> <span className="kbd">↓</span> <span className="kbd">←</span> <span className="kbd">→</span> .
               </p>
             </div>
           </div>
+
+          {/* Right: progress */}
+          <div className="card">
+            <div className="cardHead">
+              <div>
+                <h2>Daily Progress</h2>
+                <p>Everything saves automatically on this device.</p>
+              </div>
+              <span className="badge">localStorage</span>
+            </div>
+
+            <div className="stats">
+              <div className="stat">
+                <div className="label">Today minutes</div>
+                <div className="value">{todayBucket.minutes}</div>
+                <div className="hint">Auto-counts while the tab is open.</div>
+              </div>
+              <div className="stat">
+                <div className="label">Today words learned</div>
+                <div className="value">{todayBucket.wordsLearned}</div>
+                <div className="hint">From any activity.</div>
+              </div>
+              <div className="stat">
+                <div className="label">Quiz accuracy (today)</div>
+                <div className="value">{accuracy}%</div>
+                <div className="hint">{todayBucket.quizCorrect}/{todayBucket.quizTotal} correct</div>
+              </div>
+              <div className="stat">
+                <div className="label">Total words learned</div>
+                <div className="value">{progress.totalWordsLearned}</div>
+                <div className="hint">Unique French words mastered.</div>
+              </div>
+            </div>
+
+            <div style={{ padding: "0 16px 16px" }}>
+              <div className="panel">
+                <p className="big">Tonight’s mini plan</p>
+                <p className="sub">5 mins flashcards → 5 mins quiz → 5 mins mouse & cheese. Repeat once.</p>
+                <div className="hr" />
+                <div className="row">
+                  <span className="pill">⏱ Total minutes: <b style={{ color: "var(--text)" }}>{progress.totalMinutes}</b></span>
+                  <span className="pill">📚 Learned: <b style={{ color: "var(--text)" }}>{(progress.learnedWords || []).length}</b></span>
+                </div>
+                <div className="hr" />
+                <p className="smallNote">
+                  Learned words:{" "}
+                  {(progress.learnedWords || []).slice(-12).reverse().map((w) => (
+                    <span key={w} className="badge" style={{ marginRight: 6, display: "inline-block", marginBottom: 6 }}>
+                      {w}
+                    </span>
+                  ))}
+                  {(!progress.learnedWords || progress.learnedWords.length === 0) && (
+                    <span className="smallNote">Start playing to collect cheese 🧀</span>
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="card" style={{ marginTop: 16 }}>
+          <div className="cardHead">
+            <div>
+              <h2>Sign in to begin</h2>
+              <p>Your activities and progress will appear here once you’re logged in.</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className={`toast ${toast ? "show" : ""}`}>
         <span>✨</span>

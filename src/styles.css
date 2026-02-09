@@ -51,7 +51,7 @@ a{ color:inherit; }
   gap:14px;
 }
 .logo{
-  width:46px;height:46px;border-radius:16px;
+  width:60px;height:45px;border-radius:16px;
   background: linear-gradient(135deg, var(--accent2), var(--accent));
   box-shadow: 0 12px 40px rgba(124,92,255,.35);
   display:grid;place-items:center;
@@ -179,6 +179,7 @@ a{ color:inherit; }
   background: rgba(0,0,0,.14);
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .row{
