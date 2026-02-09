@@ -428,6 +428,7 @@ export default function App() {
   const toastTimer = useRef(null);
   const [user, setUser] = useState(null);
   const [syncStatus, setSyncStatus] = useState("—");
+  const [cloudReady, setCloudReady] = useState(false);
   const cloudReadyRef = useRef(false);
   const cloudSaveTimerRef = useRef(null);
   const deviceIdRef = useRef(getDeviceId());
@@ -492,6 +493,7 @@ export default function App() {
     async function run() {
       if (!user) {
         setSyncStatus("Signed out");
+        setCloudReady(false);
         cloudReadyRef.current = false;
         return;
       }
@@ -507,9 +509,11 @@ export default function App() {
         }
 
         cloudReadyRef.current = true;
+        setCloudReady(true);
         setSyncStatus("Synced ✅");
       } catch (e) {
         cloudReadyRef.current = true; // still allow saving attempts later
+        setCloudReady(true);
         setSyncStatus("Offline / cloud unavailable");
       }
     }
@@ -520,7 +524,7 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    if (!cloudReadyRef.current) return;
+    if (!cloudReady) return;
 
     setSyncStatus("Syncing…");
 
@@ -548,7 +552,36 @@ export default function App() {
     return () => {
       if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
     };
-  }, [progress, user]);
+  }, [progress, user, cloudReady]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (!cloudReady) return;
+
+    let cancelled = false;
+
+    async function pullOnce() {
+      try {
+        const cloud = await loadProgressFromCloud(user.uid);
+        if (!cloud || cancelled) return;
+
+        // Merge cloud into local so other devices show up quickly
+        setProgress((localP) => mergeProgress(localP, cloud));
+      } catch {
+        // ignore polling errors (offline)
+      }
+    }
+
+    pullOnce();
+
+    const id = setInterval(pullOnce, 10_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [user, cloudReady]);
+
 
   function showToast(msg) {
     setToast(msg);
