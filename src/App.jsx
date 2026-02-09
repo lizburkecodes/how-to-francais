@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { auth } from "./firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import AuthPanel from "./AuthPanel";
+import { loadProgressFromCloud, saveProgressToCloud, mergeProgress } from "./cloudSync";
 
 /**
  * 🎯 Features:
  * - Local progress tracking (streak, minutes, words learned, quiz accuracy)
- * - Activities: Flashcards, Quiz, Mouse & Cheese game (snake-style)
+ * - Activities: Flashcards, Quiz, Mouse & Cheese game (snake-style), Pronunciation practice
  * - Game uses canvas + arrow keys
  * - Each cheese = speaks a new French word via Web Speech API (TTS)
  */
@@ -345,6 +349,17 @@ function normalizeForCompare(s) {
     .trim();
 }
 
+function getDeviceId() {
+  const key = "frenchForHer.deviceId";
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = "device_" + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+
 // Levenshtein distance
 function levenshtein(a, b) {
   const m = a.length;
@@ -411,6 +426,11 @@ export default function App() {
   const [themeFilter, setThemeFilter] = useState("All");
   const [toast, setToast] = useState("");
   const toastTimer = useRef(null);
+  const [user, setUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState("—");
+  const cloudReadyRef = useRef(false);
+  const cloudSaveTimerRef = useRef(null);
+  const deviceIdRef = useRef(getDeviceId());
 
   const [progress, setProgress] = useState(() => {
     const existing = loadProgress();
@@ -459,6 +479,77 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+  const unsub = onAuthStateChanged(auth, (u) => {
+    console.log("firebase user:", u);
+    setUser(u);
+  });
+
+  return () => unsub();
+}, []);
+
+  useEffect(() => {
+    async function run() {
+      if (!user) {
+        setSyncStatus("Signed out");
+        cloudReadyRef.current = false;
+        return;
+      }
+
+      setSyncStatus("Loading cloud…");
+      try {
+        const cloud = await loadProgressFromCloud(user.uid);
+
+        if (cloud) {
+          setProgress((localP) => mergeProgress(localP, cloud));
+        } else {
+          // No cloud data yet; we'll upload local on first save
+        }
+
+        cloudReadyRef.current = true;
+        setSyncStatus("Synced ✅");
+      } catch (e) {
+        cloudReadyRef.current = true; // still allow saving attempts later
+        setSyncStatus("Offline / cloud unavailable");
+      }
+    }
+
+    run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (!cloudReadyRef.current) return;
+
+    setSyncStatus("Syncing…");
+
+    if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+
+    cloudSaveTimerRef.current = setTimeout(async () => {
+      try {
+        // 🔴 NEW: always merge with latest cloud before saving
+        const latestCloud = await loadProgressFromCloud(user.uid);
+
+        const merged =
+          latestCloud
+            ? mergeProgress(progress, latestCloud)
+            : progress;
+
+        await saveProgressToCloud(user.uid, merged);
+
+        setSyncStatus("Synced ✅");
+      } catch {
+        setSyncStatus("Offline / sync failed");
+      }
+    }, 1200);
+
+
+    return () => {
+      if (cloudSaveTimerRef.current) clearTimeout(cloudSaveTimerRef.current);
+    };
+  }, [progress, user]);
+
   function showToast(msg) {
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -498,14 +589,43 @@ export default function App() {
 
   function addMinutes(mins) {
     if (!mins) return;
+
+    const deviceId = deviceIdRef.current;
+
     setProgress((prev) => {
       let p = ensureTodayBucket(prev);
       p = touchStreak(p);
+
       const t = todayKey();
-      const daily = { ...p.daily, [t]: { ...p.daily[t], minutes: p.daily[t].minutes + mins } };
-      return { ...p, daily, totalMinutes: p.totalMinutes + mins };
+
+      // NEW: per-device minute bucket
+      const dailyDeviceMinutes = { ...(p.dailyDeviceMinutes || {}) };
+      const perDay = { ...(dailyDeviceMinutes[t] || {}) };
+
+      perDay[deviceId] = (perDay[deviceId] || 0) + mins;
+      dailyDeviceMinutes[t] = perDay;
+
+      // Keep the existing daily[t].minutes for UI/back-compat for now,
+      // but compute it as sum across devices for today.
+      const sumTodayMinutes = Object.values(perDay).reduce((s, v) => s + (v || 0), 0);
+
+      const daily = {
+        ...p.daily,
+        [t]: {
+          ...p.daily[t],
+          minutes: sumTodayMinutes,
+        },
+      };
+
+      // Recompute totalMinutes from dailyDeviceMinutes across all days/devices
+      const totalMinutes = Object.values(dailyDeviceMinutes).reduce((sum, dayObj) => {
+        return sum + Object.values(dayObj || {}).reduce((s, v) => s + (v || 0), 0);
+      }, 0);
+
+      return { ...p, dailyDeviceMinutes, daily, totalMinutes };
     });
   }
+
 
   function markWordLearned(wordFr) {
     setProgress((prev) => {
@@ -583,6 +703,8 @@ export default function App() {
           </div>
         </div>
         <div className="topActions">
+          <AuthPanel user={user} />
+          <span className="pill">☁️ {syncStatus}</span>
           <button className="button" onClick={() => { speakFrench("Bonjour !"); showToast("Voice check: Bonjour !"); }}>
             🔊 Test voice
           </button>
